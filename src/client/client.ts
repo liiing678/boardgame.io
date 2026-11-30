@@ -257,13 +257,19 @@ export class _ClientImpl<
 
             let deltalog = action.deltalog || [];
 
-            // Filter out actions that are already present
-            // in the current log. This may occur when the
-            // client adds an entry to the log followed by
-            // the update from the master here.
-            deltalog = deltalog.filter((l) => l._stateID > id);
-
-            this.log = [...this.log, ...deltalog];
+            // Replace log entries that are already present with the
+            // server's versions, which have been properly redacted
+            // for this player's perspective. Then append new entries.
+            const newEntries = deltalog.filter((l) => l._stateID > id);
+            const replaceEntries = deltalog.filter((l) => l._stateID <= id);
+            let log = [...this.log];
+            for (const entry of replaceEntries) {
+              const idx = log.findIndex((l) => l._stateID === entry._stateID);
+              if (idx >= 0) {
+                log[idx] = entry;
+              }
+            }
+            this.log = [...log, ...newEntries];
             break;
           }
 

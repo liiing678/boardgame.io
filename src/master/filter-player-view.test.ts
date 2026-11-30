@@ -167,7 +167,7 @@ describe('redactLog', () => {
     expect(result).toMatchObject(logEvents);
   });
 
-  test('redacted move is only shown with args to the player that made the move', () => {
+  test('redacted move has args hidden from all players including the one who made the move', () => {
     const logEvents = [
       {
         _stateID: 0,
@@ -178,27 +178,27 @@ describe('redactLog', () => {
       },
     ];
 
+    const redactedEntry = {
+      _stateID: 0,
+      turn: 0,
+      phase: '',
+      action: {
+        type: 'MAKE_MOVE',
+        payload: {
+          credentials: undefined,
+          playerID: '0',
+          type: 'clickCell',
+        },
+      },
+    };
+
     // player that made the move
     let result = redactLog(logEvents, '0');
-    expect(result).toMatchObject(logEvents);
+    expect(result).toMatchObject([redactedEntry]);
 
     // other player
     result = redactLog(logEvents, '1');
-    expect(result).toMatchObject([
-      {
-        _stateID: 0,
-        turn: 0,
-        phase: '',
-        action: {
-          type: 'MAKE_MOVE',
-          payload: {
-            credentials: undefined,
-            playerID: '0',
-            type: 'clickCell',
-          },
-        },
-      },
-    ]);
+    expect(result).toMatchObject([redactedEntry]);
   });
 
   test('not redacted move is shown to all', () => {
@@ -295,6 +295,34 @@ describe('redactLog', () => {
     await master.onSync('matchID', '1', undefined, 2);
 
     const payload = send.mock.calls.at(-1)[0];
+    // Player 0 (who made the moves) — redacted moves have args hidden.
+    expect(
+      (filterPlayerView('0', payload).args[1] as SyncInfo).log,
+    ).toMatchObject([
+      {
+        action: {
+          type: 'MAKE_MOVE',
+          payload: {
+            type: 'A',
+            args: ['not redacted'],
+            playerID: '0',
+          },
+        },
+        _stateID: 0,
+      },
+      {
+        action: {
+          type: 'MAKE_MOVE',
+          payload: {
+            type: 'B',
+            args: null,
+            playerID: '0',
+          },
+        },
+        _stateID: 1,
+      },
+    ]);
+    // Player 1 (other player) — same redacted view.
     expect(
       (filterPlayerView('1', payload).args[1] as SyncInfo).log,
     ).toMatchObject([

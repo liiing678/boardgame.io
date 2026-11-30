@@ -59,10 +59,14 @@ export const getFilterPlayerView =
       case 'sync': {
         const [matchID, syncInfo] = payload.args;
         const filteredState = applyPlayerView(game, playerID, syncInfo.state);
+        const filteredInitialState = syncInfo.initialState
+          ? applyPlayerView(game, playerID, syncInfo.initialState)
+          : syncInfo.initialState;
         const log = redactLog(syncInfo.log, playerID);
         const newSyncInfo = {
           ...syncInfo,
           state: filteredState,
+          initialState: filteredInitialState,
           log,
         };
         return {
@@ -89,15 +93,6 @@ export function redactLog(log: LogEntry[], playerID: PlayerID | null) {
   }
 
   return log.map((logEvent) => {
-    // filter for all other players and spectators.
-    if (
-      playerID !== null &&
-      'playerID' in logEvent.action.payload &&
-      +playerID === +logEvent.action.payload.playerID
-    ) {
-      return logEvent;
-    }
-
     if (logEvent.redact !== true) {
       return logEvent;
     }
