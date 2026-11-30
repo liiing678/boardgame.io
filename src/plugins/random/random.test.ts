@@ -7,7 +7,7 @@
  */
 
 import { Random } from './random';
-import { makeMove } from '../../core/action-creators';
+import { makeMove, undo } from '../../core/action-creators';
 import { CreateGameReducer } from '../../core/reducer';
 import { InitializeGame } from '../../core/initialize';
 import { Client } from '../../client/client';
@@ -164,4 +164,184 @@ test('turn.onBegin has ctx APIs at the beginning of the game', () => {
 test('PRNG state is not sent to the client', () => {
   const client = Client({ game: {} });
   expect(client.getState().plugins.random.data).toBeUndefined();
+});
+
+// ================================================================
+// Dice-flow integrity tests: seed → roll → undo → roll → save → load
+// ================================================================
+
+describe('random state integrity across undo, save, and load', () => {
+  const game: Game = {
+    seed: 'fixed-seed-123',
+    moves: {
+      rollD6: ({ G, random }) => {
+        const result = random.D6();
+        if (!G.history) G.history = [];
+        G.history.push(result);
+        G.lastRoll = result;
+      },
+      noRandom: ({ G }) => {
+        if (!G.history) G.history = [];
+        G.history.push('noRandom');
+      },
+    },
+  };
+
+  test('seed → roll → roll → undo restores prngstate correctly', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    expect(state.plugins.random.data.prngstate).toBeUndefined();
+
+    state = reducer(state, makeMove('rollD6'));
+    const prng1 = state.plugins.random.data.prngstate;
+    expect(prng1).toBeDefined();
+
+    state = reducer(state, makeMove('rollD6'));
+    const prng2 = state.plugins.random.data.prngstate;
+    expect(prng2).toBeDefined();
+    expect(prng2).not.toEqual(prng1);
+
+    // Undo: prngstate should be restored to prng1
+    state = reducer(state, undo());
+    expect(state.plugins.random.data.prngstate).toEqual(prng1);
+  });
+
+  test('roll → undo → roll produces same result (deterministic replay)', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    state = reducer(state, makeMove('rollD6'));
+    const roll1 = state.G.lastRoll;
+
+    state = reducer(state, undo());
+
+    state = reducer(state, makeMove('rollD6'));
+    const roll2 = state.G.lastRoll;
+
+    expect(roll1).toBe(roll2);
+  });
+
+  test('exact dice-flow: seed → roll → roll → undo → roll → save → load → roll', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    // roll 1
+    state = reducer(state, makeMove('rollD6'));
+    const roll1 = state.G.lastRoll;
+    const prng1 = state.plugins.random.data.prngstate;
+
+    // roll 2
+    state = reducer(state, makeMove('rollD6'));
+    const roll2 = state.G.lastRoll;
+    const prng2 = state.plugins.random.data.prngstate;
+
+    // undo to after roll 1
+    state = reducer(state, undo());
+    expect(state.G.lastRoll).toBe(roll1);
+    expect(state.plugins.random.data.prngstate).toEqual(prng1);
+
+    // roll again (must equal roll2)
+    state = reducer(state, makeMove('rollD6'));
+    expect(state.G.lastRoll).toBe(roll2);
+    expect(state.plugins.random.data.prngstate).toEqual(prng2);
+
+    // save → load
+    const saved = JSON.parse(JSON.stringify(state));
+    expect(saved.plugins.random.data.prngstate).toEqual(prng2);
+
+    // load into fresh reducer
+    const loadedReducer = CreateGameReducer({ game });
+    let loaded = loadedReducer(saved, makeMove('rollD6'));
+
+    // continue without save/load
+    let continued = reducer(state, makeMove('rollD6'));
+
+    expect(loaded.G.lastRoll).toBe(continued.G.lastRoll);
+    expect(loaded.plugins.random.data.prngstate).toEqual(
+      continued.plugins.random.data.prngstate,
+    );
+  });
+
+  test('non-random events do not advance prngstate cursor', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    // Call non-random move
+    state = reducer(state, makeMove('noRandom'));
+    expect(state.plugins.random.data.prngstate).toBeUndefined();
+
+    // Then roll
+    state = reducer(state, makeMove('rollD6'));
+    const rollWithNoRandom = state.G.lastRoll;
+
+    // Fresh state: roll directly (no non-random move first)
+    let fresh = InitializeGame({ game });
+    fresh = reducer(fresh, makeMove('rollD6'));
+
+    expect(rollWithNoRandom).toBe(fresh.G.lastRoll);
+  });
+
+  test('prngstate survives JSON round-trip (serialization)', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    state = reducer(state, makeMove('rollD6'));
+    const prng = state.plugins.random.data.prngstate;
+
+    const serialized = JSON.parse(JSON.stringify(state));
+    expect(serialized.plugins.random.data.prngstate).toEqual(prng);
+    expect(serialized.plugins.random.data.seed).toBe('fixed-seed-123');
+  });
+
+  test('loading saved state does not silently advance PRNG', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    state = reducer(state, makeMove('rollD6'));
+    const saved = JSON.parse(JSON.stringify(state));
+
+    // Load and roll — should continue from where we left off
+    const loadedReducer = CreateGameReducer({ game });
+    let loaded = loadedReducer(saved, makeMove('rollD6'));
+
+    let continued = reducer(state, makeMove('rollD6'));
+
+    expect(loaded.G.lastRoll).toBe(continued.G.lastRoll);
+    expect(loaded.plugins.random.data.prngstate).toEqual(
+      continued.plugins.random.data.prngstate,
+    );
+  });
+
+  test('player view does not expose prngstate (subsequent results)', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    state = reducer(state, makeMove('rollD6'));
+    expect(state.plugins.random.data.prngstate).toBeDefined();
+
+    const view = PlayerView(state, { game, playerID: '0' });
+    expect(view.random.data).toBeUndefined();
+  });
+
+  test('undo restores seed-only state when no prior random calls', () => {
+    const reducer = CreateGameReducer({ game });
+    let state = InitializeGame({ game });
+
+    state = reducer(state, makeMove('rollD6'));
+    expect(state.plugins.random.data.prngstate).toBeDefined();
+
+    state = reducer(state, undo());
+    expect(state.plugins.random.data.prngstate).toBeUndefined();
+    expect(state.plugins.random.data.seed).toBe('fixed-seed-123');
+  });
+
+  test('client getState hides random data via playerView', () => {
+    const client = Client({
+      game: { seed: 0, moves: { roll: ({ G, random }) => { G.d = random.D6(); } } },
+    });
+    client.start();
+    client.moves.roll();
+    expect(client.getState().plugins.random.data).toBeUndefined();
+  });
 });
