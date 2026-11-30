@@ -338,7 +338,7 @@ export function Flow({
 
     const G = phaseConfig.turn.wrapped.onBegin({ ...state, ctx });
 
-    return { ...state, G, ctx, _undo: [], _redo: [] } as State;
+    return { ...state, G, ctx } as State;
   }
 
   ////////////
@@ -592,7 +592,7 @@ export function Flow({
 
     const deltalog = appendLogEntry(state, logEntry);
 
-    return { ...state, G, ctx, deltalog, _undo: [], _redo: [] };
+    return { ...state, G, ctx, deltalog };
   }
 
   function EndStage(

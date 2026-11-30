@@ -680,25 +680,18 @@ describe('undo stack', () => {
     expect(state._undo[1].plugins).toEqual(state.plugins);
   });
 
-  test('is reset when a turn ends', () => {
+  test('grows when a turn ends', () => {
     state = reducer(state, makeMove('endTurn'));
-    expect(state._undo).toHaveLength(1);
-    expect(state._undo[0].ctx).toEqual(state.ctx);
-    expect(state._undo[0].plugins).toEqual(state.plugins);
-    expect(state._undo[0].moveType).toBe('endTurn');
+    expect(state._undo).toHaveLength(3);
+    expect(state._undo[2].ctx).toEqual(state.ctx);
+    expect(state._undo[2].plugins).toEqual(state.plugins);
+    expect(state._undo[2].moveType).toBe('endTurn');
   });
 
-  test('can’t undo at the start of a turn', () => {
+  test('can undo at the start of a turn', () => {
     const newState = reducer(state, undo());
-    expect(newState).toMatchObject({
-      ...state,
-      deltalog: [],
-      transients: {
-        error: {
-          type: 'action/action_invalid',
-        },
-      },
-    });
+    expect(newState._undo).toHaveLength(2);
+    expect(newState.ctx).toEqual(state._undo[1].ctx);
   });
 
   test('can’t undo another player’s move', () => {

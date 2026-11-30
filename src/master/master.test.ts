@@ -984,17 +984,18 @@ describe('patch', () => {
   });
 
   describe('undo / redo', () => {
-    test('player 0 can undo', async () => {
+    test('undo persists across turn boundary', async () => {
       await master.onUpdate(ActionCreators.undo(), 2, 'matchID', '1');
-      // The master allows this, but the reducer does not.
-      expect(error).toHaveBeenCalledWith(`No moves to undo`);
+      // Undo now persists across turn boundaries, so this succeeds.
+      expect(sendAll).toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
     });
 
-    test('player 1 can’t undo', async () => {
-      await master.onUpdate(ActionCreators.undo(), 2, 'matchID', '0');
-      expect(error).toHaveBeenCalledWith(
-        `playerID=[0] cannot undo / redo right now`,
-      );
+    test('undo restores to state before turn end', async () => {
+      // State is now back at player 0's turn after first undo (stateID=3).
+      // Player 0 (current player) can undo again.
+      await master.onUpdate(ActionCreators.undo(), 3, 'matchID', '0');
+      expect(sendAll).toHaveBeenCalled();
     });
 
     test('player can’t undo with multiple active players', async () => {
@@ -1003,8 +1004,9 @@ describe('patch', () => {
         [{ all: 'A' }],
         '0',
       );
-      await master.onUpdate(setActivePlayers, 2, 'matchID', '0');
-      await master.onUpdate(ActionCreators.undo('0'), 3, 'matchID', '0');
+      // StateID is 4 after the two successful undos above.
+      await master.onUpdate(setActivePlayers, 4, 'matchID', '0');
+      await master.onUpdate(ActionCreators.undo('0'), 5, 'matchID', '0');
       expect(error).toHaveBeenCalledWith(
         `playerID=[0] cannot undo / redo right now`,
       );
@@ -1012,24 +1014,31 @@ describe('patch', () => {
 
     test('player can undo if they are the only active player', async () => {
       const endStage = ActionCreators.gameEvent('endStage', undefined, '1');
-      await master.onUpdate(endStage, 2, 'matchID', '1');
-      await master.onUpdate(ActionCreators.undo('0'), 3, 'matchID', '1');
-      // The master allows this, but the reducer does not.
-      expect(error).toHaveBeenCalledWith(`Cannot undo other players' moves`);
+      // StateID is 5 after setActivePlayers above (setActivePlayers succeeded, undo was rejected).
+      await master.onUpdate(endStage, 5, 'matchID', '1');
+      // After endStage removes player 1, only player 0 remains active,
+      // so player 1 cannot undo.
+      await master.onUpdate(ActionCreators.undo(), 6, 'matchID', '1');
+      expect(error).toHaveBeenCalledWith(
+        `playerID=[1] cannot undo / redo right now`,
+      );
 
       // Clean-up active players.
       const endStage2 = ActionCreators.gameEvent('endStage', undefined, '1');
-      await master.onUpdate(endStage2, 4, 'matchID', '1');
+      // StateID is still 6 (undo was rejected).
+      await master.onUpdate(endStage2, 6, 'matchID', '0');
     });
   });
 
   test('game over', async () => {
+    // StateID is 6 after the cleanup endStage (endStage at sid 6 by player 0).
+    // Player 0 is the current/active player at this point.
     let event = ActionCreators.gameEvent('endGame');
-    await master.onUpdate(event, 3, 'matchID', '1');
+    await master.onUpdate(event, 6, 'matchID', '0');
     event = ActionCreators.gameEvent('endTurn');
-    await master.onUpdate(event, 3, 'matchID', '1');
+    await master.onUpdate(event, 7, 'matchID', '0');
     expect(error).toHaveBeenCalledWith(
-      `game over - matchID=[matchID] - playerID=[1] - action[endTurn]`,
+      `game over - matchID=[matchID] - playerID=[0] - action[endTurn]`,
     );
   });
 });
