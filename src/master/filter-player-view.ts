@@ -60,9 +60,11 @@ export const getFilterPlayerView =
         const [matchID, syncInfo] = payload.args;
         const filteredState = applyPlayerView(game, playerID, syncInfo.state);
         const log = redactLog(syncInfo.log, playerID);
+        const filteredInitialState = applyPlayerView(game, playerID, syncInfo.initialState);
         const newSyncInfo = {
           ...syncInfo,
           state: filteredState,
+          initialState: filteredInitialState,
           log,
         };
         return {

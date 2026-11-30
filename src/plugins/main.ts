@@ -301,7 +301,10 @@ export const PlayerView = (
   [...DEFAULT_PLUGINS, ...game.plugins].forEach(({ name, playerView }) => {
     if (!playerView) return;
 
-    const { data } = plugins[name] || { data: {} };
+    const pluginState = plugins[name];
+    if (!pluginState) return;
+
+    const data = { ...pluginState.data };
     const newData = playerView({ G, ctx, game, data, playerID });
 
     plugins = {
