@@ -199,7 +199,15 @@ export const configureRouter = ({
       await db.setMetadata(matchID, metadata);
       broadcastMatchData(matchID, metadata);
     } else {
+      const { state } = await (db as StorageAPI.Async).fetch(matchID, {
+        state: true,
+      });
+      if (state && state.ctx.gameover !== undefined) {
+        await db.setMetadata(matchID, metadata);
+        broadcastMatchData(matchID, metadata);
+      } else {
       await db.wipe(matchID);
+      }
     }
   };
 

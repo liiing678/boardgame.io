@@ -565,6 +565,7 @@ export function CreateGameReducer({
       case Actions.PLAYER_LEAVE: {
         const oldState = (state = { ...state, deltalog: [] });
         const { playerID } = action.payload;
+        const isCurrentPlayer = state.ctx.currentPlayer === playerID;
 
         if (typeof playerID !== 'string') {
           error(`invalid playerID: ${playerID}`);
@@ -591,6 +592,33 @@ export function CreateGameReducer({
           isClient: false,
         });
         if (stateWithError) return stateWithError;
+
+        if (
+          isCurrentPlayer &&
+          state.ctx.gameover === undefined &&
+          state.ctx.turn === oldState.ctx.turn
+        ) {
+          const passAction = {
+            type: Actions.GAME_EVENT,
+            payload: {
+              type: 'pass',
+              args: [{ remove: true }],
+              playerID,
+            },
+            automatic: true,
+          } as ActionShape.GameEvent;
+          state = game.flow.processEvent(state, passAction);
+          state = plugins.Enhance(state, {
+            game,
+            isClient: false,
+            playerID,
+          });
+          [state, stateWithError] = flushAndValidatePlugins(state, oldState, {
+            game,
+            isClient: false,
+          });
+          if (stateWithError) return stateWithError;
+        }
 
         state = {
           ...state,

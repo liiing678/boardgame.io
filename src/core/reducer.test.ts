@@ -992,6 +992,75 @@ describe('playerLeave', () => {
     expect(state._undo).toEqual([]);
     expect(state._redo).toEqual([]);
   });
+
+  test('triggers turn lifecycle when current player leaves', () => {
+    let beginCalls = 0;
+    let endCalls = 0;
+    const game: Game = {
+      turn: {
+        onBegin: ({ G }) => { beginCalls++; return G; },
+        onEnd: ({ G }) => { endCalls++; return G; },
+      },
+    };
+    const reducer = CreateGameReducer({ game });
+    const initialState = InitializeGame({ game, numPlayers: 3 });
+    // InitializeGame fires turn.onBegin once during init.
+    const initBeginCalls = beginCalls;
+    const initEndCalls = endCalls;
+
+    const state = reducer(initialState, playerLeave('0'));
+
+    expect(endCalls).toBe(initEndCalls + 1);
+    expect(beginCalls).toBe(initBeginCalls + 1);
+    expect(state.ctx.playOrder).toEqual(['1', '2']);
+    expect(state.ctx.currentPlayer).toBe('1');
+    expect(state.ctx._removedPlayers).toEqual(['0']);
+  });
+
+  test('does not trigger lifecycle when non-current player leaves', () => {
+    let beginCalls = 0;
+    let endCalls = 0;
+    const game: Game = {
+      turn: {
+        onBegin: ({ G }) => { beginCalls++; return G; },
+        onEnd: ({ G }) => { endCalls++; return G; },
+      },
+    };
+    const reducer = CreateGameReducer({ game });
+    const initialState = InitializeGame({ game, numPlayers: 3 });
+    const initBeginCalls = beginCalls;
+    const initEndCalls = endCalls;
+
+    const state = reducer(initialState, playerLeave('1'));
+
+    expect(endCalls).toBe(initEndCalls);
+    expect(beginCalls).toBe(initBeginCalls);
+    expect(state.ctx.playOrder).toEqual(['0', '2']);
+    expect(state.ctx.currentPlayer).toBe('0');
+    expect(state.ctx._removedPlayers).toEqual(['1']);
+  });
+
+  test('does not double-trigger lifecycle when onPlayerLeave ends the turn', () => {
+    let endCalls = 0;
+    const game: Game = {
+      turn: {
+        onEnd: ({ G }) => { endCalls++; return G; },
+        onBegin: ({ G }) => G,
+      },
+      onPlayerLeave: ({ G, events }) => {
+        events.endTurn();
+        return G;
+      },
+    };
+    const reducer = CreateGameReducer({ game });
+    const initialState = InitializeGame({ game, numPlayers: 3 });
+    const initEndCalls = endCalls;
+
+    const state = reducer(initialState, playerLeave('0'));
+
+    expect(endCalls).toBe(initEndCalls + 1);
+    expect(state.ctx.playOrder).toEqual(['1', '2']);
+  });
 });
 
 describe('disableLog', () => {

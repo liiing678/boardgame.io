@@ -188,6 +188,26 @@ describe('sync', () => {
       });
     },
   );
+
+  test('returns error for spectator when match does not exist', async () => {
+    const db = new InMemory();
+    const master = new Master(game, db, TransportAPI(send));
+
+    const res = await master.onSync('nonexistent', null, undefined, 2);
+
+    expect(res).toEqual({ error: 'match not found' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test('returns error for spectator with undefined playerID when match does not exist', async () => {
+    const db = new InMemory();
+    const master = new Master(game, db, TransportAPI(send));
+
+    const res = await master.onSync('nonexistent', undefined, undefined, 2);
+
+    expect(res).toEqual({ error: 'match not found' });
+    expect(send).not.toHaveBeenCalled();
+  });
 });
 
 describe('update', () => {

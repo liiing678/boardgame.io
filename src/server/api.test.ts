@@ -1425,7 +1425,9 @@ describe('.configureRouter', () => {
           name: 'bob',
           credentials: 'SECRET2',
         });
-        expect(log.at(-1).action.type).toEqual('PLAYER_LEAVE');
+        const logTypes = log.map((entry) => entry.action.type);
+        expect(logTypes).toContain('PLAYER_LEAVE');
+        expect(logTypes).toContain('GAME_EVENT');
       });
 
       test('clears the lobby slot without changing game state after gameover', async () => {
